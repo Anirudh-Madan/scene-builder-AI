@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scene Builder — Image to 3D</title>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #F4F2EE;
+      --surface:   #FFFFFF;
+      --surface-2: #F0EDEA;
+      --border:    rgba(0,0,0,0.10);
+      --border-2:  rgba(0,0,0,0.18);
+      --text:      #1A1A1A;
+      --text-2:    #666666;
+      --text-3:    #999999;
+      --accent:    #178CE0;
+      --accent-bg: #EBF5FF;
+      --danger:    #D04040;
+      --danger-bg: #FFF0F0;
+      --success:   #1D9E75;
+      --success-bg:#EAF7F2;
+      --radius:    10px;
+      --radius-sm: 6px;
+      --shadow:    0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05);
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────────────── */
+    #app {
+      display: grid;
+      grid-template-rows: 52px 1fr;
+      grid-template-columns: 1fr 260px;
+      grid-template-areas:
+        "topbar topbar"
+        "canvas sidebar";
+      height: 100vh;
+      gap: 0;
+    }
+
+    /* ── Top bar ──────────────────────────────────────────────────────── */
+    #topbar {
+      grid-area: topbar;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+
+    #topbar h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    #topbar .tagline {
+      font-size: 12px;
+      color: var(--text-3);
+      border-left: 1px solid var(--border);
+      padding-left: 12px;
+    }
+
+    .status-bar {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--text-3);
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+    .status-dot.busy  { background: var(--accent);  animation: pulse 1.2s ease-in-out infinite; }
+    .status-dot.error { background: var(--danger); }
+
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    /* ── Canvas area ──────────────────────────────────────────────────── */
+    #canvas-wrap {
+      grid-area: canvas;
+      position: relative;
+      background: #EDECEA;
+      overflow: hidden;
+    }
+
+    #three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── Gizmo bar ────────────────────────────────────────────────────── */
+    #gizmo-bar {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 2px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 4px 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .gizmo-btn {
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      border-radius: 99px;
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s;
+      white-space: nowrap;
+    }
+    .gizmo-btn:hover  { background: var(--surface-2); color: var(--text); }
+    .gizmo-btn.active { background: var(--surface-2); color: var(--text); }
+    .gizmo-btn.danger:hover { color: var(--danger); }
+
+    /* ── Sidebar ──────────────────────────────────────────────────────── */
+    #sidebar {
+      grid-area: sidebar;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      overflow-y: auto;
+    }
+
+    .panel {
+      border-bottom: 1px solid var(--border);
+      padding: 14px;
+    }
+
+    .panel-title {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-3);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .panel-title span {
+      font-size: 11px;
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--text-3);
+    }
+
+    /* ── API key input ────────────────────────────────────────────────── */
+    .key-row {
+      display: flex;
+      gap: 4px;
+    }
+
+    #api-key {
+      flex: 1;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-family: monospace;
+      border: 1px solid var(--border-2);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      color: var(--text);
+      outline: none;
+      min-width: 0;
+    }
+    #api-key:focus { border-color: var(--accent); background: #fff; }
+
+    #toggle-key {
+      padding: 7px 10px;
+      font-size: 12px;
+      border: 1px solid var(--border-2);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      color: var(--text-2);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #toggle-key:hover { background: var(--bg); }
+
+    .key-hint {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 5px;
+      line-height: 1.4;
+    }
+    .key-hint a { color: var(--accent); text-decoration: none; }
+    .key-hint a:hover { text-decoration: underline; }
+
+    /* ── Upload zone ──────────────────────────────────────────────────── */
+    #dropzone {
+      border: 1.5px dashed var(--border-2);
+      border-radius: var(--radius-sm);
+      padding: 16px 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    #dropzone:hover,
+    #dropzone.drag-over { border-color: var(--accent); background: var(--accent-bg); }
+
+    #dropzone .upload-icon { font-size: 22px; display: block; margin-bottom: 4px; }
+    #dropzone p { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+    #dropzone p strong { color: var(--text); }
+
+    #file-input { display: none; }
+
+    #preview-wrap { display: none; position: relative; }
+
+    #img-preview {
+      width: 100%;
+      height: 80px;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+      display: block;
+    }
+
+    #change-img {
+      position: absolute;
+      top: 4px; right: 4px;
+      font-size: 11px;
+      padding: 2px 8px;
+      background: rgba(0,0,0,0.55);
+      color: #fff;
+      border: none;
+      border-radius: 99px;
+      cursor: pointer;
+    }
+    #change-img:hover { background: rgba(0,0,0,0.75); }
+
+    /* ── Analyze button ───────────────────────────────────────────────── */
+    #analyze-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--text);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: opacity 0.15s;
+    }
+    #analyze-btn:hover:not(:disabled) { opacity: 0.88; }
+    #analyze-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* ── Detected chips ───────────────────────────────────────────────── */
+    #detected-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 99px;
+    }
+    .chip-ok {
+      background: var(--success-bg);
+      color: #0A6A4C;
+    }
+
+    .room-label {
+      width: 100%;
+      font-size: 11px;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+    .room-label strong { color: var(--text); }
+
+    /* ── Object list ──────────────────────────────────────────────────── */
+    #obj-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+
+    .obj-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.1s;
+      user-select: none;
+    }
+    .obj-item:hover    { background: var(--surface-2); }
+    .obj-item.selected { background: var(--accent-bg); border-color: rgba(23,140,224,0.3); }
+
+    .obj-icon { font-size: 14px; flex-shrink: 0; }
+    .obj-name { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .obj-tag  { font-size: 10px; color: var(--accent); background: var(--accent-bg); padding: 1px 6px; border-radius: 99px; flex-shrink: 0; }
+
+    /* ── Properties ───────────────────────────────────────────────────── */
+    .props-name {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+
+    .props-label {
+      display: block;
+      font-size: 10px;
+      color: var(--text-3);
+      margin-bottom: 3px;
+      margin-top: 8px;
+    }
+
+    .props-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 4px;
+    }
+
+    .props-input {
+      padding: 4px 5px;
+      font-size: 11px;
+      text-align: center;
+      border: 1px solid var(--border-2);
+      border-radius: 4px;
+      background: var(--surface-2);
+      color: var(--text);
+      width: 100%;
+      outline: none;
+    }
+    .props-input:focus { border-color: var(--accent); background: #fff; }
+
+    .btn-remove {
+      width: 100%;
+      margin-top: 12px;
+      padding: 6px;
+      font-size: 11px;
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid rgba(208,64,64,0.35);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .btn-remove:hover { background: var(--danger-bg); }
+
+    /* ── Shared ───────────────────────────────────────────────────────── */
+    .empty-state {
+      font-size: 12px;
+      color: var(--text-3);
+      text-align: center;
+      padding: 10px 0;
+    }
+
+    .spinner {
+      width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Scrollbar ────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- Top bar -->
+  <header id="topbar">
+    <h1>Scene Builder</h1>
+    <span class="tagline">Upload a room photo → instant 3D scene</span>
+    <div class="status-bar">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">Ready</span>
+    </div>
+  </header>
+
+  <!-- 3D canvas -->
+  <div id="canvas-wrap">
+    <canvas id="three-canvas"></canvas>
+    <div id="gizmo-bar">
+      <button class="gizmo-btn active" data-mode="orbit" id="btn-orbit">⟳ Orbit</button>
+      <button class="gizmo-btn"       data-mode="move"  id="btn-move">✥ Move</button>
+      <button class="gizmo-btn"       id="btn-reset-cam">⌂ Reset</button>
+      <button class="gizmo-btn danger" id="btn-clear">✕ Clear</button>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+
+    <!-- API key -->
+    <div class="panel">
+      <div class="panel-title">Anthropic API key</div>
+      <div class="key-row">
+        <input type="password" id="api-key" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+        <button id="toggle-key" title="Show / hide key">👁</button>
+      </div>
+      <p class="key-hint">
+        Your key stays in the browser — never sent anywhere except Anthropic.<br>
+        <a href="https://console.anthropic.com/keys" target="_blank" rel="noopener">Get a key →</a>
+      </p>
+    </div>
+
+    <!-- Upload -->
+    <div class="panel">
+      <div class="panel-title">Image</div>
+
+      <div id="dropzone" role="button" tabindex="0" aria-label="Upload room photo">
+        <span class="upload-icon">📷</span>
+        <p><strong>Click or drag</strong> a room photo here</p>
+        <p>JPEG · PNG · WebP</p>
+      </div>
+      <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp">
+
+      <div id="preview-wrap">
+        <img id="img-preview" alt="Uploaded room">
+        <button id="change-img" onclick="document.getElementById('dropzone').style.display='block';
+          document.getElementById('preview-wrap').style.display='none';
+          document.getElementById('file-input').value='';">Change</button>
+      </div>
+
+      <button id="analyze-btn" disabled>✦ Analyze &amp; build scene</button>
+    </div>
+
+    <!-- Detected objects -->
+    <div class="panel">
+      <div class="panel-title">Detected objects</div>
+      <div id="detected-wrap">
+        <p class="empty-state">Upload an image to detect objects</p>
+      </div>
+    </div>
+
+    <!-- Scene object list -->
+    <div class="panel">
+      <div class="panel-title">Scene <span id="obj-count"></span></div>
+      <div id="obj-list">
+        <p class="empty-state">No objects in scene</p>
+      </div>
+    </div>
+
+    <!-- Properties -->
+    <div class="panel">
+      <div class="panel-title">Properties</div>
+      <div id="props-content">
+        <p class="empty-state">Click an object to edit it</p>
+      </div>
+    </div>
+
+  </aside>
+
+</div>
+
+<!-- Three.js from CDN (no build step) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<!-- App modules as ES modules -->
+<script type="module" src="src/main.js"></script>
+
+</body>
+</html>
